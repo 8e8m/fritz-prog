@@ -1,0 +1,47 @@
+#!/sbin/openrc-run
+# Written by Claude Sonnet 5.5
+#
+# One script, many bots:
+#   ln -s fritz /etc/init.d/fritz.NAME   -> runs /etc/fritz/NAME.py
+#   fritz (no suffix)                    -> runs /etc/fritz/fritz.py
+# Per-instance overrides go in /etc/conf.d/<service>.
+
+description="Fritz IRC bot"
+
+instance="${RC_SVCNAME#fritz.}"
+[ "${instance}" = "${RC_SVCNAME}" ] && instance=fritz
+
+: ${FRITZ_SCRIPT:=/etc/fritz/${instance}.py}
+: ${FRITZ_USER:=fritz:fritz}
+: ${FRITZ_PYTHON:=/usr/bin/python3}
+
+FRITZ_RUN="/run/${RC_SVCNAME}"          # cwd; arm sockets land here
+FRITZ_STATE="/var/lib/${RC_SVCNAME}"    # persistent; exported to the script
+export FRITZ_STATE
+
+command="${FRITZ_PYTHON}"
+# -P: keep /etc/fritz off sys.path, else fritz.py would import itself
+command_args="-P ${FRITZ_SCRIPT}"
+command_user="${FRITZ_USER}"
+command_background="yes"
+directory="${FRITZ_RUN}"
+pidfile="/run/${RC_SVCNAME}.pid"
+
+# SIGINT, not SIGTERM: lets atexit hooks reap the arms
+stopsig="INT"
+
+output_log="/var/log/${RC_SVCNAME}.log"
+error_log="/var/log/${RC_SVCNAME}.err"
+
+depend() {
+	need net
+}
+
+start_pre() {
+	if [ ! -r "${FRITZ_SCRIPT}" ]; then
+		eerror "${FRITZ_SCRIPT}: missing"
+		return 1
+	fi
+	checkpath -d -o "${FRITZ_USER}" -m 0750 "${FRITZ_RUN}" "${FRITZ_STATE}"
+	checkpath -f -o "${FRITZ_USER}" -m 0640 "${output_log}" "${error_log}"
+}
